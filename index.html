@@ -33,10 +33,9 @@
       border-radius: 4px; font-weight: bold; cursor: pointer; margin-top: 6px;
     }
     .auth-submit:hover { background: #4752c4; }
-    .code-box {
-      background: #1e1f22; padding: 14px; border-radius: 6px; text-align: center;
-      font-size: 26px; font-weight: bold; letter-spacing: 4px; color: #57f287;
-      margin: 14px 0; user-select: all;
+    .info-box {
+      background: #1e1f22; border-left: 4px solid #5865f2; padding: 12px;
+      border-radius: 4px; color: #dbdee1; font-size: 13px; margin-bottom: 14px; line-height: 1.45;
     }
     .warn-box {
       background: #1e1f22; border-left: 4px solid #fee75c; padding: 12px;
@@ -47,6 +46,22 @@
     /* Main App */
     #sidebar { width: 240px; background: #2b2d31; display: flex; flex-direction: column; border-right: 1px solid #1e1f22; }
     #server-header { padding: 15px; font-weight: bold; border-bottom: 1px solid #1e1f22; color: #f2f3f5; }
+
+    /* Admin Approval Box */
+    #admin-panel {
+      background: #232428; border-bottom: 1px solid #1e1f22; padding: 10px; display: none;
+    }
+    #admin-panel-title { font-size: 11px; font-weight: bold; text-transform: uppercase; color: #fee75c; margin-bottom: 8px; }
+    .pending-row {
+      display: flex; align-items: center; justify-content: space-between;
+      background: #2b2d31; padding: 6px 8px; border-radius: 4px; margin-bottom: 6px; font-size: 13px;
+    }
+    .approve-btn {
+      background: #248046; color: #fff; border: none; padding: 4px 8px;
+      border-radius: 3px; cursor: pointer; font-size: 11px; font-weight: bold;
+    }
+    .approve-btn:hover { background: #1a6334; }
+
     #channel-list { flex-grow: 1; overflow-y: auto; padding: 10px 8px; }
     .category { font-size: 11px; font-weight: bold; text-transform: uppercase; color: #949ba4; margin: 14px 8px 4px; }
     .channel-btn { width: 100%; text-align: left; background: none; border: none; color: #949ba4; padding: 6px 10px; border-radius: 4px; cursor: pointer; font-size: 15px; display: block; margin-bottom: 2px; }
@@ -80,14 +95,14 @@
 </head>
 <body>
 
-  <!-- Login / Verify Screen -->
+  <!-- Login / Approval Screen -->
   <div id="auth-screen">
     <div class="auth-card" id="step-credentials">
       <h2>Server Bridge</h2>
-      <p>Verify your Discord server account to unlock your channels.</p>
+      <p>Sign in or request access using your Discord server username.</p>
       <div class="auth-tabs">
         <button type="button" class="tab-btn active" id="tab-login">Sign In</button>
-        <button type="button" class="tab-btn" id="tab-register">Verify Account</button>
+        <button type="button" class="tab-btn" id="tab-register">Request Access</button>
       </div>
 
       <form id="auth-form">
@@ -104,33 +119,36 @@
       </form>
     </div>
 
-    <!-- Step 1B: Not in Discord Server Yet -->
+    <!-- Not in Discord Server -->
     <div class="auth-card" id="step-not-in-server" style="display: none;">
-      <h2>Join the Discord Server First</h2>
+      <h2>Not in Server</h2>
       <div class="warn-box" id="not-in-server-msg">
         We couldn't find your username in the Discord server.
       </div>
-      <p>1. Open Discord and join the server using your invite.<br>
-         2. Make sure you entered your exact Discord username (not your nickname).<br>
-         3. Click below once you're in.</p>
-      <button type="button" class="auth-submit" id="retry-server-check-btn">I Joined — Check Again</button>
+      <p>Make sure you entered your exact Discord username (not your server nickname) and that you are a member of the Discord server.</p>
+      <button type="button" class="auth-submit" id="retry-server-check-btn">Check Again</button>
       <button type="button" class="tab-btn" id="back-to-auth-btn" style="width:100%; margin-top:8px;">Back</button>
     </div>
 
-    <!-- Step 2: Post Code in #verify -->
-    <div class="auth-card" id="step-verify-code" style="display: none;">
-      <h2>Confirm Ownership</h2>
-      <p>Open Discord and send this 6-digit code in the <strong>#verify</strong> channel from your account:</p>
-      <div class="code-box" id="display-verify-code">------</div>
-      <button type="button" class="auth-submit" id="check-verify-btn">I Posted the Code — Verify Me</button>
-      <button type="button" class="tab-btn" id="cancel-verify-btn" style="width:100%; margin-top:8px;">Sign Out</button>
-      <div id="verify-error" style="color:#f23f43; font-size:13px; margin-top:10px; min-height:18px;"></div>
+    <!-- Waiting for Admin Approval -->
+    <div class="auth-card" id="step-pending-approval" style="display: none;">
+      <h2>Pending Admin Approval</h2>
+      <div class="info-box">
+        Your Discord account (<strong id="pending-username">@user</strong>) was found in the server! An admin needs to approve your bridge access before channels unlock.
+      </div>
+      <button type="button" class="auth-submit" id="check-approval-btn">Check Approval Status</button>
+      <button type="button" class="tab-btn" id="cancel-pending-btn" style="width:100%; margin-top:8px;">Sign Out</button>
+      <div id="pending-error" style="color:#f23f43; font-size:13px; margin-top:10px; min-height:18px;"></div>
     </div>
   </div>
 
   <!-- Chat Interface -->
   <div id="sidebar">
     <div id="server-header">Discord Server</div>
+    <div id="admin-panel">
+      <div id="admin-panel-title">Pending Approvals</div>
+      <div id="pending-list"></div>
+    </div>
     <div id="channel-list">Loading channels...</div>
     <div id="user-footer">
       <span id="verified-name">Not verified</span>
@@ -162,14 +180,16 @@
     const stepCredentialsEl = document.getElementById('step-credentials');
     const stepNotInServerEl = document.getElementById('step-not-in-server');
     const notInServerMsgEl = document.getElementById('not-in-server-msg');
-    const stepVerifyCodeEl = document.getElementById('step-verify-code');
-    const displayVerifyCodeEl = document.getElementById('display-verify-code');
+    const stepPendingApprovalEl = document.getElementById('step-pending-approval');
+    const pendingUsernameEl = document.getElementById('pending-username');
     const authErrorEl = document.getElementById('auth-error');
-    const verifyErrorEl = document.getElementById('verify-error');
+    const pendingErrorEl = document.getElementById('pending-error');
     const authSubmitBtn = document.getElementById('auth-submit-btn');
-    const checkVerifyBtn = document.getElementById('check-verify-btn');
+    const checkApprovalBtn = document.getElementById('check-approval-btn');
     const verifiedNameEl = document.getElementById('verified-name');
 
+    const adminPanelEl = document.getElementById('admin-panel');
+    const pendingListEl = document.getElementById('pending-list');
     const channelListEl = document.getElementById('channel-list');
     const chatHeaderEl = document.getElementById('chat-header');
     const chatBoxEl = document.getElementById('chat-box');
@@ -188,14 +208,14 @@
       isRegisterMode = true;
       document.getElementById('tab-register').classList.add('active');
       document.getElementById('tab-login').classList.remove('active');
-      authSubmitBtn.textContent = 'Get Verification Code';
+      authSubmitBtn.textContent = 'Request Access';
       authErrorEl.textContent = '';
     };
 
     function showAuthStep(stepEl) {
       stepCredentialsEl.style.display = 'none';
       stepNotInServerEl.style.display = 'none';
-      stepVerifyCodeEl.style.display = 'none';
+      stepPendingApprovalEl.style.display = 'none';
       stepEl.style.display = 'block';
     }
 
@@ -205,10 +225,11 @@
         authScreenEl.style.display = 'none';
         verifiedNameEl.textContent = `@${member.username}`;
         loadChannels();
+        loadPendingApprovals();
       } else {
         authScreenEl.style.display = 'flex';
-        showAuthStep(stepVerifyCodeEl);
-        displayVerifyCodeEl.textContent = member.verify_code || '------';
+        showAuthStep(stepPendingApprovalEl);
+        pendingUsernameEl.textContent = `@${member.username}`;
       }
     }
 
@@ -221,7 +242,6 @@
       const internalEmail = `${discordUser.replace(/[^a-z0-9_.-]/g, '_')}@bridge.example.com`;
 
       try {
-        // 1. Check if user is in the Discord server BEFORE creating an account
         const { data: checkData, error: checkErr } = await supabaseClient.functions.invoke('link-discord-account', {
           body: { discord_username: discordUser, check_only: true },
         });
@@ -232,7 +252,6 @@
           return;
         }
 
-        // 2. Create Supabase account & generate #verify code
         const { error: signUpErr } = await supabaseClient.auth.signUp({
           email: internalEmail,
           password,
@@ -286,18 +305,18 @@
     document.getElementById('retry-server-check-btn').onclick = runRegistration;
     document.getElementById('back-to-auth-btn').onclick = () => showAuthStep(stepCredentialsEl);
 
-    checkVerifyBtn.onclick = async () => {
-      verifyErrorEl.textContent = '';
-      checkVerifyBtn.disabled = true;
+    checkApprovalBtn.onclick = async () => {
+      pendingErrorEl.textContent = '';
+      checkApprovalBtn.disabled = true;
       try {
-        const { data, error } = await supabaseClient.functions.invoke('check-verify-channel');
-        if (error) throw new Error(error.message);
-        if (data?.error) throw new Error(data.error);
-        handleMemberState(data.member);
+        await syncMemberRoles();
+        if (!currentMember.verified) {
+          pendingErrorEl.textContent = 'Still pending — ask an admin to approve your request.';
+        }
       } catch (err) {
-        verifyErrorEl.textContent = err.message;
+        pendingErrorEl.textContent = err.message;
       } finally {
-        checkVerifyBtn.disabled = false;
+        checkApprovalBtn.disabled = false;
       }
     };
 
@@ -305,12 +324,13 @@
       if (pollTimer) clearInterval(pollTimer);
       await supabaseClient.auth.signOut();
       currentMember = null;
+      adminPanelEl.style.display = 'none';
       showAuthStep(stepCredentialsEl);
       authScreenEl.style.display = 'flex';
     }
 
     document.getElementById('logout-btn').onclick = signOutUser;
-    document.getElementById('cancel-verify-btn').onclick = signOutUser;
+    document.getElementById('cancel-pending-btn').onclick = signOutUser;
 
     async function syncMemberRoles() {
       const { data, error } = await supabaseClient.functions.invoke('refresh-roles');
@@ -318,6 +338,45 @@
         throw new Error(data?.error || error.message);
       }
       handleMemberState(data.member);
+    }
+
+    // Admin Approval Panel (only renders if RLS allows current user to see unverified rows)
+    async function loadPendingApprovals() {
+      const { data, error } = await supabaseClient
+        .from('gh_server_members')
+        .select('user_id, username')
+        .eq('verified', false);
+
+      if (error || !data || data.length === 0) {
+        adminPanelEl.style.display = 'none';
+        return;
+      }
+
+      adminPanelEl.style.display = 'block';
+      pendingListEl.innerHTML = '';
+      data.forEach(pending => {
+        const row = document.createElement('div');
+        row.className = 'pending-row';
+
+        const nameSpan = document.createElement('span');
+        nameSpan.textContent = `@${pending.username}`;
+
+        const btn = document.createElement('button');
+        btn.className = 'approve-btn';
+        btn.textContent = 'Approve';
+        btn.onclick = async () => {
+          btn.disabled = true;
+          await supabaseClient
+            .from('gh_server_members')
+            .update({ verified: true })
+            .eq('user_id', pending.user_id);
+          loadPendingApprovals();
+        };
+
+        row.appendChild(nameSpan);
+        row.appendChild(btn);
+        pendingListEl.appendChild(row);
+      });
     }
 
     function hasRoleAccess(requiredRoles) {
@@ -473,6 +532,15 @@
         'postgres_changes',
         { event: '*', schema: 'public', table: 'gh_server_channels' },
         () => { if (currentMember?.verified) loadChannels(); }
+      )
+      .subscribe();
+
+    supabaseClient
+      .channel('gh-bridge-member-approvals')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'gh_server_members' },
+        () => { if (currentMember?.verified) loadPendingApprovals(); }
       )
       .subscribe();
 
