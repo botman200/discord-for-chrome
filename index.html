@@ -84,7 +84,7 @@
       <form id="auth-form">
         <div class="auth-field">
           <label>Discord Username</label>
-          <input type="text" id="auth-discord-user" placeholder="e.g. alex_dev" required />
+          <input type="text" id="auth-discord-user" placeholder="e.g. botman_2000" required />
         </div>
         <div class="auth-field">
           <label>Bridge Password</label>
@@ -170,7 +170,7 @@
       const discordUser = document.getElementById('auth-discord-user').value.trim().toLowerCase();
       const password = document.getElementById('auth-password').value;
       const passcode = document.getElementById('auth-passcode').value;
-      const internalEmail = `${discordUser.replace(/[^a-z0-9_.-]/g, '_')}@bridge.local`;
+      const internalEmail = `${discordUser.replace(/[^a-z0-9_.-]/g, '_')}@bridge.example.com`;
 
       try {
         if (isRegisterMode) {
