@@ -55,6 +55,9 @@
     const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
     let activeChannelId = null;
+    let pollTimer = null;
+    const renderedIds = new Set();
+
     const channelListEl = document.getElementById('channel-list');
     const chatHeaderEl = document.getElementById('chat-header');
     const chatBoxEl = document.getElementById('chat-box');
@@ -66,6 +69,8 @@
 
     function renderMessage(msg) {
       if (msg.channel_id !== activeChannelId) return;
+      if (msg.id && renderedIds.has(msg.id)) return;
+      if (msg.id) renderedIds.add(msg.id);
 
       const div = document.createElement('div');
       div.className = 'msg';
@@ -99,16 +104,33 @@
       chatBoxEl.scrollTop = chatBoxEl.scrollHeight;
     }
 
+    async function syncDiscordMessages(channelId) {
+      const { error } = await supabaseClient.functions.invoke('fetch-messages', {
+        body: { channel_id: channelId }
+      });
+      if (error) {
+        console.warn('Discord sync warning:', error.message);
+      }
+    }
+
     async function selectChannel(channel) {
       activeChannelId = channel.channel_id;
+      renderedIds.clear();
       chatHeaderEl.textContent = `# ${channel.channel_name}`;
       msgInputEl.placeholder = `Message #${channel.channel_name}`;
-      chatBoxEl.innerHTML = '';
+      chatBoxEl.innerHTML = 'Loading messages...';
 
       document.querySelectorAll('.channel-btn').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.id === activeChannelId);
       });
 
+      // Clear any previous channel polling timer
+      if (pollTimer) clearInterval(pollTimer);
+
+      // 1. Pull latest messages from Discord into Supabase first
+      await syncDiscordMessages(activeChannelId);
+
+      // 2. Load combined history ('web' + 'discord') from Supabase
       const { data, error } = await supabaseClient
         .from('gh_server_bridge')
         .select('*')
@@ -116,11 +138,19 @@
         .order('created_at', { ascending: true })
         .limit(100);
 
+      chatBoxEl.innerHTML = '';
       if (error) {
         chatBoxEl.textContent = 'Error loading messages: ' + error.message;
         return;
       }
       if (data) data.forEach(renderMessage);
+
+      // 3. Poll Discord every 5 seconds while viewing this channel
+      pollTimer = setInterval(() => {
+        if (activeChannelId === channel.channel_id && !document.hidden) {
+          syncDiscordMessages(channel.channel_id);
+        }
+      }, 5000);
     }
 
     async function loadChannels() {
