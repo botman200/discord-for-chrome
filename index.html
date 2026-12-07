@@ -14,11 +14,11 @@
       align-items: center; justify-content: center; z-index: 100;
     }
     .auth-card {
-      background: #2b2d31; padding: 28px; border-radius: 8px; width: 360px;
+      background: #2b2d31; padding: 28px; border-radius: 8px; width: 380px;
       box-shadow: 0 8px 24px rgba(0,0,0,0.4);
     }
     .auth-card h2 { color: #f2f3f5; margin-bottom: 6px; font-size: 20px; }
-    .auth-card p { color: #949ba4; font-size: 13px; margin-bottom: 18px; }
+    .auth-card p { color: #949ba4; font-size: 13px; margin-bottom: 18px; line-height: 1.4; }
     .auth-tabs { display: flex; gap: 8px; margin-bottom: 16px; }
     .tab-btn {
       flex: 1; padding: 8px; background: #1e1f22; border: none; color: #949ba4;
@@ -33,6 +33,15 @@
       border-radius: 4px; font-weight: bold; cursor: pointer; margin-top: 6px;
     }
     .auth-submit:hover { background: #4752c4; }
+    .code-box {
+      background: #1e1f22; padding: 14px; border-radius: 6px; text-align: center;
+      font-size: 26px; font-weight: bold; letter-spacing: 4px; color: #57f287;
+      margin: 14px 0; user-select: all;
+    }
+    .warn-box {
+      background: #1e1f22; border-left: 4px solid #fee75c; padding: 12px;
+      border-radius: 4px; color: #dbdee1; font-size: 13px; margin-bottom: 14px; line-height: 1.45;
+    }
     #auth-error { color: #f23f43; font-size: 13px; margin-top: 10px; min-height: 18px; }
 
     /* Main App */
@@ -71,14 +80,14 @@
 </head>
 <body>
 
-  <!-- Login / Link Discord Account Screen -->
+  <!-- Login / Verify Screen -->
   <div id="auth-screen">
-    <div class="auth-card">
+    <div class="auth-card" id="step-credentials">
       <h2>Server Bridge</h2>
-      <p>Verify your Discord server membership to access channels.</p>
+      <p>Verify your Discord server account to unlock your channels.</p>
       <div class="auth-tabs">
         <button type="button" class="tab-btn active" id="tab-login">Sign In</button>
-        <button type="button" class="tab-btn" id="tab-register">Verify & Register</button>
+        <button type="button" class="tab-btn" id="tab-register">Verify Account</button>
       </div>
 
       <form id="auth-form">
@@ -90,13 +99,32 @@
           <label>Bridge Password</label>
           <input type="password" id="auth-password" placeholder="Create or enter a password" required />
         </div>
-        <div class="auth-field" id="passcode-group" style="display: none;">
-          <label>Server Passcode</label>
-          <input type="password" id="auth-passcode" placeholder="Shared server passcode" />
-        </div>
         <button type="submit" class="auth-submit" id="auth-submit-btn">Sign In</button>
         <div id="auth-error"></div>
       </form>
+    </div>
+
+    <!-- Step 1B: Not in Discord Server Yet -->
+    <div class="auth-card" id="step-not-in-server" style="display: none;">
+      <h2>Join the Discord Server First</h2>
+      <div class="warn-box" id="not-in-server-msg">
+        We couldn't find your username in the Discord server.
+      </div>
+      <p>1. Open Discord and join the server using your invite.<br>
+         2. Make sure you entered your exact Discord username (not your nickname).<br>
+         3. Click below once you're in.</p>
+      <button type="button" class="auth-submit" id="retry-server-check-btn">I Joined — Check Again</button>
+      <button type="button" class="tab-btn" id="back-to-auth-btn" style="width:100%; margin-top:8px;">Back</button>
+    </div>
+
+    <!-- Step 2: Post Code in #verify -->
+    <div class="auth-card" id="step-verify-code" style="display: none;">
+      <h2>Confirm Ownership</h2>
+      <p>Open Discord and send this 6-digit code in the <strong>#verify</strong> channel from your account:</p>
+      <div class="code-box" id="display-verify-code">------</div>
+      <button type="button" class="auth-submit" id="check-verify-btn">I Posted the Code — Verify Me</button>
+      <button type="button" class="tab-btn" id="cancel-verify-btn" style="width:100%; margin-top:8px;">Sign Out</button>
+      <div id="verify-error" style="color:#f23f43; font-size:13px; margin-top:10px; min-height:18px;"></div>
     </div>
   </div>
 
@@ -131,9 +159,15 @@
     const renderedIds = new Set();
 
     const authScreenEl = document.getElementById('auth-screen');
+    const stepCredentialsEl = document.getElementById('step-credentials');
+    const stepNotInServerEl = document.getElementById('step-not-in-server');
+    const notInServerMsgEl = document.getElementById('not-in-server-msg');
+    const stepVerifyCodeEl = document.getElementById('step-verify-code');
+    const displayVerifyCodeEl = document.getElementById('display-verify-code');
     const authErrorEl = document.getElementById('auth-error');
-    const passcodeGroupEl = document.getElementById('passcode-group');
+    const verifyErrorEl = document.getElementById('verify-error');
     const authSubmitBtn = document.getElementById('auth-submit-btn');
+    const checkVerifyBtn = document.getElementById('check-verify-btn');
     const verifiedNameEl = document.getElementById('verified-name');
 
     const channelListEl = document.getElementById('channel-list');
@@ -142,12 +176,10 @@
     const msgInputEl = document.getElementById('message-input');
     const sendBtnEl = document.getElementById('send-btn');
 
-    // Tab switching
     document.getElementById('tab-login').onclick = () => {
       isRegisterMode = false;
       document.getElementById('tab-login').classList.add('active');
       document.getElementById('tab-register').classList.remove('active');
-      passcodeGroupEl.style.display = 'none';
       authSubmitBtn.textContent = 'Sign In';
       authErrorEl.textContent = '';
     };
@@ -156,50 +188,94 @@
       isRegisterMode = true;
       document.getElementById('tab-register').classList.add('active');
       document.getElementById('tab-login').classList.remove('active');
-      passcodeGroupEl.style.display = 'block';
-      authSubmitBtn.textContent = 'Verify & Create Account';
+      authSubmitBtn.textContent = 'Get Verification Code';
       authErrorEl.textContent = '';
     };
 
-    // Auth Form Submit
-    document.getElementById('auth-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
+    function showAuthStep(stepEl) {
+      stepCredentialsEl.style.display = 'none';
+      stepNotInServerEl.style.display = 'none';
+      stepVerifyCodeEl.style.display = 'none';
+      stepEl.style.display = 'block';
+    }
+
+    function handleMemberState(member) {
+      currentMember = member;
+      if (member.verified) {
+        authScreenEl.style.display = 'none';
+        verifiedNameEl.textContent = `@${member.username}`;
+        loadChannels();
+      } else {
+        authScreenEl.style.display = 'flex';
+        showAuthStep(stepVerifyCodeEl);
+        displayVerifyCodeEl.textContent = member.verify_code || '------';
+      }
+    }
+
+    async function runRegistration() {
       authErrorEl.textContent = '';
       authSubmitBtn.disabled = true;
 
       const discordUser = document.getElementById('auth-discord-user').value.trim().toLowerCase();
       const password = document.getElementById('auth-password').value;
-      const passcode = document.getElementById('auth-passcode').value;
       const internalEmail = `${discordUser.replace(/[^a-z0-9_.-]/g, '_')}@bridge.example.com`;
 
       try {
-        if (isRegisterMode) {
-          const { error: signUpErr } = await supabaseClient.auth.signUp({
-            email: internalEmail,
-            password,
-          });
-          if (signUpErr) throw signUpErr;
-
-          const { data: linkData, error: linkErr } = await supabaseClient.functions.invoke('link-discord-account', {
-            body: { discord_username: discordUser, passcode },
-          });
-          if (linkErr) throw new Error(linkErr.message || 'Verification failed');
-          if (linkData?.error) throw new Error(linkData.error);
-
-          currentMember = linkData.member;
-        } else {
-          const { error: signInErr } = await supabaseClient.auth.signInWithPassword({
-            email: internalEmail,
-            password,
-          });
-          if (signInErr) throw signInErr;
-
-          await syncMemberRoles();
+        // 1. Check if user is in the Discord server BEFORE creating an account
+        const { data: checkData, error: checkErr } = await supabaseClient.functions.invoke('link-discord-account', {
+          body: { discord_username: discordUser, check_only: true },
+        });
+        if (checkErr) throw new Error(checkErr.message || 'Server membership check failed');
+        if (checkData && checkData.in_server === false) {
+          notInServerMsgEl.textContent = checkData.error;
+          showAuthStep(stepNotInServerEl);
+          return;
         }
 
-        if (currentMember) {
-          enterApp();
-        }
+        // 2. Create Supabase account & generate #verify code
+        const { error: signUpErr } = await supabaseClient.auth.signUp({
+          email: internalEmail,
+          password,
+        });
+        if (signUpErr) throw signUpErr;
+
+        const { data: linkData, error: linkErr } = await supabaseClient.functions.invoke('link-discord-account', {
+          body: { discord_username: discordUser },
+        });
+        if (linkErr) throw new Error(linkErr.message || 'Could not link Discord user');
+        if (linkData?.error) throw new Error(linkData.error);
+
+        handleMemberState(linkData.member);
+      } catch (err) {
+        showAuthStep(stepCredentialsEl);
+        authErrorEl.textContent = err.message;
+      } finally {
+        authSubmitBtn.disabled = false;
+      }
+    }
+
+    document.getElementById('auth-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (isRegisterMode) {
+        await runRegistration();
+        return;
+      }
+
+      authErrorEl.textContent = '';
+      authSubmitBtn.disabled = true;
+
+      const discordUser = document.getElementById('auth-discord-user').value.trim().toLowerCase();
+      const password = document.getElementById('auth-password').value;
+      const internalEmail = `${discordUser.replace(/[^a-z0-9_.-]/g, '_')}@bridge.example.com`;
+
+      try {
+        const { error: signInErr } = await supabaseClient.auth.signInWithPassword({
+          email: internalEmail,
+          password,
+        });
+        if (signInErr) throw signInErr;
+
+        await syncMemberRoles();
       } catch (err) {
         authErrorEl.textContent = err.message;
       } finally {
@@ -207,25 +283,41 @@
       }
     });
 
-    document.getElementById('logout-btn').onclick = async () => {
+    document.getElementById('retry-server-check-btn').onclick = runRegistration;
+    document.getElementById('back-to-auth-btn').onclick = () => showAuthStep(stepCredentialsEl);
+
+    checkVerifyBtn.onclick = async () => {
+      verifyErrorEl.textContent = '';
+      checkVerifyBtn.disabled = true;
+      try {
+        const { data, error } = await supabaseClient.functions.invoke('check-verify-channel');
+        if (error) throw new Error(error.message);
+        if (data?.error) throw new Error(data.error);
+        handleMemberState(data.member);
+      } catch (err) {
+        verifyErrorEl.textContent = err.message;
+      } finally {
+        checkVerifyBtn.disabled = false;
+      }
+    };
+
+    async function signOutUser() {
       if (pollTimer) clearInterval(pollTimer);
       await supabaseClient.auth.signOut();
       currentMember = null;
+      showAuthStep(stepCredentialsEl);
       authScreenEl.style.display = 'flex';
-    };
+    }
+
+    document.getElementById('logout-btn').onclick = signOutUser;
+    document.getElementById('cancel-verify-btn').onclick = signOutUser;
 
     async function syncMemberRoles() {
       const { data, error } = await supabaseClient.functions.invoke('refresh-roles');
       if (error || data?.error) {
         throw new Error(data?.error || error.message);
       }
-      currentMember = data.member;
-    }
-
-    function enterApp() {
-      authScreenEl.style.display = 'none';
-      verifiedNameEl.textContent = `@${currentMember.username}`;
-      loadChannels();
+      handleMemberState(data.member);
     }
 
     function hasRoleAccess(requiredRoles) {
@@ -284,7 +376,6 @@
       chatHeaderEl.textContent = `# ${channel.channel_name}`;
       chatBoxEl.innerHTML = '';
 
-      // Enforce send permission in UI
       const canSend = hasRoleAccess(channel.allowed_send_roles);
       msgInputEl.disabled = !canSend;
       sendBtnEl.disabled = !canSend;
@@ -332,7 +423,6 @@
         return;
       }
 
-      // Filter channels by user's Discord roles
       const visibleChannels = (data || []).filter(ch => hasRoleAccess(ch.allowed_view_roles));
 
       if (visibleChannels.length === 0) {
@@ -382,13 +472,13 @@
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'gh_server_channels' },
-        () => { if (currentMember) loadChannels(); }
+        () => { if (currentMember?.verified) loadChannels(); }
       )
       .subscribe();
 
     document.getElementById('chat-form').addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (!activeChannelId || !currentMember || msgInputEl.disabled) return;
+      if (!activeChannelId || !currentMember?.verified || msgInputEl.disabled) return;
 
       const content = msgInputEl.value.trim();
       if (!content) return;
@@ -406,15 +496,13 @@
       }
     });
 
-    // Check for existing session on page load
     (async () => {
       const { data: { session } } = await supabaseClient.auth.getSession();
       if (session) {
         try {
           await syncMemberRoles();
-          enterApp();
         } catch (err) {
-          await supabaseClient.auth.signOut();
+          await signOutUser();
         }
       }
     })();
