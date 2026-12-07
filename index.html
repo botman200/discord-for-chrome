@@ -118,19 +118,15 @@
       renderedIds.clear();
       chatHeaderEl.textContent = `# ${channel.channel_name}`;
       msgInputEl.placeholder = `Message #${channel.channel_name}`;
-      chatBoxEl.innerHTML = 'Loading messages...';
+      chatBoxEl.innerHTML = '';
 
       document.querySelectorAll('.channel-btn').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.id === activeChannelId);
       });
 
-      // Clear any previous channel polling timer
       if (pollTimer) clearInterval(pollTimer);
 
-      // 1. Pull latest messages from Discord into Supabase first
-      await syncDiscordMessages(activeChannelId);
-
-      // 2. Load combined history ('web' + 'discord') from Supabase
+      // 1. Immediately load what is already in Supabase
       const { data, error } = await supabaseClient
         .from('gh_server_bridge')
         .select('*')
@@ -138,12 +134,14 @@
         .order('created_at', { ascending: true })
         .limit(100);
 
-      chatBoxEl.innerHTML = '';
       if (error) {
         chatBoxEl.textContent = 'Error loading messages: ' + error.message;
         return;
       }
       if (data) data.forEach(renderMessage);
+
+      // 2. Pull any new messages from Discord (Realtime will render new inserts automatically)
+      await syncDiscordMessages(activeChannelId);
 
       // 3. Poll Discord every 5 seconds while viewing this channel
       pollTimer = setInterval(() => {
