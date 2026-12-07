@@ -51,7 +51,7 @@
 
   <script>
     const SUPABASE_URL = 'https://nvcwzembcpecovrkbkin.supabase.co';
-    const SUPABASE_ANON_KEY = 'sb_publishable_oxEM-kQsnPwH4ySuBbleCw_MNU1L2gK';
+    const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im52Y3d6ZW1iY3BlY292cmtia2luIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2MzQxMTQsImV4cCI6MjExMjIxMDExNH0.8SPxmZwih52h4sT7Tw2-3OStYR6Eh7Zc_4u3SQ882_s';
     const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
     let activeChannelId = null;
@@ -109,27 +109,38 @@
         btn.classList.toggle('active', btn.dataset.id === activeChannelId);
       });
 
-      const { data } = await supabaseClient
+      const { data, error } = await supabaseClient
         .from('gh_server_bridge')
         .select('*')
         .eq('channel_id', activeChannelId)
         .order('created_at', { ascending: true })
         .limit(100);
 
+      if (error) {
+        chatBoxEl.textContent = 'Error loading messages: ' + error.message;
+        return;
+      }
       if (data) data.forEach(renderMessage);
     }
 
     async function loadChannels() {
-      const { data } = await supabaseClient
+      const { data, error } = await supabaseClient
         .from('gh_server_channels')
         .select('*')
         .order('position', { ascending: true });
 
-      if (!data || data.length === 0) {
-        channelListEl.textContent = 'No channels synced yet.';
+      if (error) {
+        channelListEl.style.color = '#f23f43';
+        channelListEl.textContent = 'Supabase Error: ' + error.message;
         return;
       }
 
+      if (!data || data.length === 0) {
+        channelListEl.textContent = 'Connected! Table is empty (0 rows found).';
+        return;
+      }
+
+      channelListEl.style.color = '';
       channelListEl.innerHTML = '';
       const grouped = {};
       data.forEach(ch => {
@@ -184,12 +195,16 @@
       if (!content) return;
       msgInputEl.value = '';
 
-      await supabaseClient.from('gh_server_bridge').insert({
+      const { error } = await supabaseClient.from('gh_server_bridge').insert({
         channel_id: activeChannelId,
         author_name,
         content,
         source: 'web'
       });
+
+      if (error) {
+        alert('Send Error: ' + error.message);
+      }
     });
 
     loadChannels();
