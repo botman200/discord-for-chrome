@@ -242,6 +242,7 @@
       const internalEmail = `${discordUser.replace(/[^a-z0-9_.-]/g, '_')}@bridge.example.com`;
 
       try {
+        // 1. Check if user is in the Discord server BEFORE creating an account
         const { data: checkData, error: checkErr } = await supabaseClient.functions.invoke('link-discord-account', {
           body: { discord_username: discordUser, check_only: true },
         });
@@ -252,14 +253,24 @@
           return;
         }
 
+        // 2. Sign up (or sign in if this account already exists from an earlier test)
         const { error: signUpErr } = await supabaseClient.auth.signUp({
           email: internalEmail,
           password,
         });
-        if (signUpErr) throw signUpErr;
+        if (signUpErr && signUpErr.message.toLowerCase().includes('already registered')) {
+          const { error: fallbackSignInErr } = await supabaseClient.auth.signInWithPassword({
+            email: internalEmail,
+            password,
+          });
+          if (fallbackSignInErr) throw fallbackSignInErr;
+        } else if (signUpErr) {
+          throw signUpErr;
+        }
 
+        // 3. Link account (auto-verifies if admin username + BRIDGE_ADMIN_PASSWORD match)
         const { data: linkData, error: linkErr } = await supabaseClient.functions.invoke('link-discord-account', {
-          body: { discord_username: discordUser },
+          body: { discord_username: discordUser, password },
         });
         if (linkErr) throw new Error(linkErr.message || 'Could not link Discord user');
         if (linkData?.error) throw new Error(linkData.error);
